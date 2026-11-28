@@ -22,6 +22,8 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +39,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -71,6 +74,9 @@ class PaymentMethodApiTest {
 
     @Autowired
     private JpaPaymentMethodRepository paymentMethodRepository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     /*
      * La pasarela es otro proceso, y este test es de Pagos: se reemplaza el puerto, no se la
@@ -147,6 +153,26 @@ class PaymentMethodApiTest {
         // RF02 sobre el JSON entero, no campo por campo: si alguien agrega un campo con el número,
         // este test lo ve.
         org.junit.jupiter.api.Assertions.assertFalse(body.contains("4111111111111111"));
+    }
+
+    @Test
+    @DisplayName("SEC-09 · La fila guardada no tiene el número completo en ninguna columna, ni 13 dígitos seguidos")
+    void neverStoresTheNumber() throws Exception {
+        mockMvc.perform(registerAs(1L, "CONDUCTOR", VALID_CARD)).andExpect(status().isCreated());
+
+        // La tabla entera, columna por columna, leída con SQL y no con la entidad: si alguien
+        // agrega una columna con el número, este test la ve aunque la entidad no la mapee.
+        List<Map<String, Object>> rows =
+                jdbc.queryForList("select * from integration.payment_methods where driver_id = 1");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).values()).allSatisfy(value -> assertThat(String.valueOf(value))
+                .doesNotContain("4111111111111111")
+                .doesNotContainPattern("[0-9]{13,19}"));
+        // H2 devuelve los nombres de columna en mayúsculas y PostgreSQL en minúsculas.
+        assertThat(rows.get(0).entrySet()).anySatisfy(column -> {
+            assertThat(column.getKey()).isEqualToIgnoringCase("last_four");
+            assertThat(column.getValue()).isEqualTo("1111");
+        });
     }
 
     @Test
