@@ -2,6 +2,8 @@ package com.ecopedia.integration.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -216,6 +220,36 @@ class ApiAttackTest {
                 .andExpect(jsonPath("$.label").value(hostileLabel));
 
         assertThat(cardsOf(608L)).hasSize(1);
+    }
+
+    /*
+     * Lo que ZAP marcó como inyección SQL (regla 40018, confianza media) en holderName y label: la
+     * prueba booleana compara la respuesta a "... AND '1'='1" con la de "... AND '1'='2" y supone
+     * que, si difieren, la condición llegó a una consulta. Acá las dos dan lo mismo, y el texto
+     * llega tal cual a la pasarela: holderName no toca ninguna base (solo viaja a la pasarela, que
+     * tampoco lo guarda) y label se guarda con JPA, parametrizado. La diferencia que vio ZAP sale del
+     * estado del endpoint: con la misma tarjeta, la primera alta da 201 y las siguientes 400
+     * (duplicada o tope de tarjetas).
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"John Doe' AND '1'='1", "John Doe' AND '1'='2"})
+    @DisplayName("Inyección · Las dos variantes de la prueba booleana de ZAP en holderName dan la misma respuesta")
+    void holderNameBooleanSqlIsJustText(String hostileHolder) throws Exception {
+        long driverId = hostileHolder.endsWith("'1'='1") ? 611L : 612L;
+
+        mockMvc.perform(post("/api/payment-methods")
+                        .header(HttpHeaders.AUTHORIZATION, driver(driverId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                {"number":"%s","expiryMonth":9,"expiryYear":2029,"holderName":"%s","label":"Propia"}
+                                """
+                                        .formatted(VISA, hostileHolder)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lastFour").value("1111"));
+
+        verify(paymentGateway).tokenize(argThat(card -> hostileHolder.equals(card.holderName())));
+        assertThat(cardsOf(driverId)).hasSize(1);
     }
 
     @Test

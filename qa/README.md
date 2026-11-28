@@ -6,6 +6,8 @@ Todo lo que el QA necesita para correr las pruebas de los criterios de la Clase 
 
 | Carpeta / archivo | Ticket | Qué es |
 | --- | --- | --- |
+| `qa/informe-seguridad.md` | QA-08 (ECO-158), QA-09 | Informe de seguridad: ZAP, dependencias, secretos, errores y logs; después, la matriz SEC |
+| `qa/ci/check-logs.sh` | QA-08 | Revisa los logs de los backends: sin tokens, credenciales ni datos personales. Lo corre el job de ZAP |
 | `qa/informe-ejecucion.md` | QA-11 (ECO-161) | Informe de ejecución: totales por nivel, 3 corridas idénticas, cobertura, mutation score, tiempos y carga |
 | `qa/historias-de-usuario.md` | QA-19 (ECO-169) | Catálogo maestro `HU-01` a `HU-16` con prioridad MoSCoW, criterios Gherkin y trazabilidad |
 | `docs/MANUAL_DE_USUARIO_ECOPEDIA.md` | QA-10 (ECO-160) | Manual de usuario (Conductor, CPO, Administrador) contrastado contra la app (`MAN-01`..`MAN-20`) |

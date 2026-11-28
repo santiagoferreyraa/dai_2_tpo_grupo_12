@@ -11,8 +11,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
@@ -91,6 +93,19 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    /**
+     * Un {@code UserDetailsService} vacío, a propósito (igual que en charging).
+     *
+     * <p>Sin ningún bean de este tipo, Spring Boot crea un usuario "user" con una contraseña
+     * aleatoria y la imprime en el log al arrancar: una credencial en el log (QA-08, revisión de
+     * logs). Acá nadie se loguea con usuario y contraseña por Spring Security —el login de core
+     * compara el hash a mano, en UserServiceImpl—, así que se declara uno sin usuarios.
+     */
+    @Bean
+    public UserDetailsService noLocalUsers() {
+        return new InMemoryUserDetailsManager();
     }
 
     /**

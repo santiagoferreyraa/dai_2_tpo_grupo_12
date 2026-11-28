@@ -11,9 +11,12 @@
 # todos los pedidos. Es la sesión de un CONDUCTOR, que es el rol que más endpoints alcanza; los
 # del backoffice se escanean igual y deberían contestar 404 (SEC-05).
 #
-# **Por qué la lista de pedidos.** La API no publica todavía un OpenAPI (QA-25), y el spider no
-# encuentra endpoints REST solo. El job `requestor` le muestra a ZAP cada endpoint con un cuerpo
-# válido; el escaneo activo después ataca cada parámetro que vio.
+# **Qué endpoints ve ZAP.** El spider no encuentra endpoints REST solo. Dos fuentes:
+#   - los jobs `openapi` importan el contrato de cada módulo (/v3/api-docs, QA-25): todas las
+#     operaciones de /api, con ejemplos generados a partir del esquema;
+#   - el job `requestor` agrega pedidos con cuerpos válidos de verdad (una reserva, un alta de
+#     tarjeta), que el esquema solo no siempre arma bien.
+# El escaneo activo después ataca cada parámetro de todo lo que vio.
 #
 # **Criterio (eje D):** 0 alertas High; cada Medium, justificada una por una en el informe de
 # seguridad. El job `exitStatus` hace fallar la corrida si aparece una High.
@@ -38,6 +41,28 @@ env:
     progressToStdout: true
 
 jobs:
+  # El contrato de los cuatro backends (QA-25): todas las operaciones de /api.
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8081/v3/api-docs
+      targetUrl: http://localhost:8081
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8082/v3/api-docs
+      targetUrl: http://localhost:8082
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8083/v3/api-docs
+      targetUrl: http://localhost:8083
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8084/v3/api-docs
+      targetUrl: http://localhost:8084
+      context: ecopedia
+
   - type: requestor
     requests:
       # core: público
@@ -50,11 +75,9 @@ jobs:
       - url: http://localhost:8081/api/pricing/connector/1
       - url: http://localhost:8081/api/pricing/estimate?connectorId=1&estimatedKwh=30
       - url: http://localhost:8081/api/auth/login
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"email":"zap@ecopedia.test","password":"noEsLaClave"}'
       - url: http://localhost:8081/api/auth/register
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"email":"zap.registro@ecopedia.test","password":"unaClave123","fullName":"ZAP"}'
       # core: con sesión
@@ -67,35 +90,47 @@ jobs:
       - url: http://localhost:8081/api/users/1
       - url: http://localhost:8081/api/admin/dashboard
       - url: http://localhost:8081/api/stations
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"name":"ZAP","address":"ZAP 123","latitude":-34.6,"longitude":-58.38,"photoUrls":[]}'
       - url: http://localhost:8081/api/pricing
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"connectorId":1,"kwhRate":100,"depositAmount":0}'
       # integration: medios de pago
       - url: http://localhost:8083/api/payment-methods
       - url: http://localhost:8083/api/payment-methods
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"number":"4111111111111111","expiryMonth":9,"expiryYear":2029,"holderName":"ZAP","label":"ZAP"}'
       # charging: reservas y checkout
       - url: http://localhost:8082/api/bookings/mine
       - url: http://localhost:8082/api/bookings/availability?connectorId=1&from=2026-12-01T10:00:00Z&to=2026-12-01T14:00:00Z
       - url: http://localhost:8082/api/bookings/holds
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"connectorId":1,"start":"2026-12-02T10:00:00Z","end":"2026-12-02T11:00:00Z"}'
       - url: http://localhost:8082/api/checkout/booking
-        method: POST
         headers: ["Content-Type: application/json"]
         data: '{"holdId":"00000000-0000-0000-0000-000000000000","paymentMethodId":1,"acceptGracePeriod":true}'
       # async: avisos
       - url: http://localhost:8084/api/notifications
       - url: http://localhost:8084/api/notifications?after=1
       - url: http://localhost:8084/api/notifications/read-all
-        method: POST
+
+  # Falsos positivos revisados uno por uno. Cada filtro es lo más angosto posible (regla, URL y
+  # parámetro; el job no filtra por método): una alerta parecida en otro lado sigue haciendo
+  # fallar la corrida.
+  - type: alertFilter
+    alertFilters:
+      # 40018 Inyección SQL (confianza media) en el alta de tarjeta, 28/11. Es la prueba booleana:
+      # ZAP compara "... AND '1'='1" con "... AND '1'='2" y la respuesta difiere por el estado del
+      # endpoint (la primera alta da 201; las siguientes, 400 por tarjeta duplicada o tope), no por
+      # SQL. holderName no se guarda en ninguna base: solo viaja a la pasarela. label se guarda con
+      # JPA, parametrizado; en todo el backend no hay SQL armado con texto. Lo prueban
+      # ApiAttackTest#holderNameBooleanSqlIsJustText y #labelIsStoredAsData (integration).
+      - ruleId: 40018
+        newRisk: False Positive
+        url: http://localhost:8083/api/payment-methods
+        urlRegex: false
+        parameter: ^(holderName|label)$
+        parameterRegex: true
 
   - type: passiveScan-wait
     parameters:
