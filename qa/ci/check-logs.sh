@@ -14,8 +14,9 @@
 #   - la contraseña que Spring Boot genera e imprime cuando un módulo no declara usuarios;
 #   - una dirección de email;
 #   - un número de tarjeta: 13 a 19 dígitos seguidos que además pasan el dígito verificador
-#     (Luhn), como pide la app al dar de alta una tarjeta. Así no cuenta un id enorme que ZAP
-#     probó en una ruta y quedó en el log de un acceso denegado.
+#     (Luhn), como pide la app al dar de alta una tarjeta. Solo en los logs por donde puede pasar
+#     uno: integration (el alta de tarjetas) y la pasarela. En los demás, ZAP prueba ids enormes
+#     en las rutas, que quedan en el log de un "no existe" y 1 de cada 10 pasa Luhn de casualidad.
 
 set -uo pipefail
 
@@ -55,7 +56,8 @@ for name in "${!PATTERNS[@]}"; do
 done
 
 # Tarjetas: candidatos de 13 a 19 dígitos, y de esos solo los que pasan Luhn.
-luhn_hits=$(grep -EHn -- '[0-9]{13,19}' "$DIR"/*.log | awk '
+CARD_LOGS=$(ls "$DIR"/integration.log "$DIR"/gateway.log 2>/dev/null || true)
+luhn_hits=$( [ -n "$CARD_LOGS" ] && grep -EHn -- '[0-9]{13,19}' $CARD_LOGS | awk '
   function luhn(n,   i, d, sum, alt) {
     sum = 0; alt = 0
     for (i = length(n); i >= 1; i--) {
