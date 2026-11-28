@@ -1,6 +1,9 @@
 package com.ecopedia.async.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -8,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecopedia.async.notification.domain.NotificationService;
 import com.ecopedia.async.security.HostileTokens;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -36,6 +41,10 @@ class ApiErrorResponseTest {
 
     @Value("${ecopedia.jwt.secret}")
     private String secret;
+
+    /* Solo para provocar un error inesperado; los demás casos de esta clase no lo usan. */
+    @MockitoBean
+    private NotificationService notificationService;
 
     @Test
     @DisplayName("QA-33 · Sin sesión, 401 con WWW-Authenticate: Bearer y Problem Details")
@@ -88,5 +97,25 @@ class ApiErrorResponseTest {
                 .getResponse()
                 .getContentAsString();
         assertThat(body).doesNotContain("For input string").doesNotContain("Failed to convert");
+    }
+
+    @Test
+    @DisplayName("Un error inesperado da 500 con un texto genérico, sin el mensaje interno (QA-08)")
+    void unexpectedErrorHidesItsMessage() throws Exception {
+        when(notificationService.getHistory(anyLong(), any()))
+                .thenThrow(new IllegalStateException("detalle interno secreto"));
+
+        String body = mockMvc.perform(get("/api/notifications")
+                        .header(HttpHeaders.AUTHORIZATION, HostileTokens.valid(secret, 7L, "CONDUCTOR")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType(PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value(ApiProblems.UNEXPECTED_DETAIL))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(body)
+                .doesNotContain("secreto")
+                .doesNotContain("IllegalStateException")
+                .doesNotContain("at com.");
     }
 }

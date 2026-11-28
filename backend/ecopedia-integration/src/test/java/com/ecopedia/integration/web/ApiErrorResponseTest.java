@@ -1,6 +1,8 @@
 package com.ecopedia.integration.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -8,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecopedia.integration.payment.domain.PaymentService;
 import com.ecopedia.integration.security.HostileTokens;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -40,6 +44,10 @@ class ApiErrorResponseTest {
 
     @Value("${ecopedia.jwt.secret}")
     private String secret;
+
+    /* Solo para provocar un error inesperado; los demás casos de esta clase no lo usan. */
+    @MockitoBean
+    private PaymentService paymentService;
 
     @Test
     @DisplayName("QA-33 · Sin sesión, 401 con WWW-Authenticate: Bearer y Problem Details")
@@ -116,5 +124,24 @@ class ApiErrorResponseTest {
                 .contains(
                         "Acceso denegado (403, respondido como 404): usuario 8 con [ROLE_CPO] en GET /api/payment-methods")
                 .doesNotContain("cpo@ecopedia.test");
+    }
+
+    @Test
+    @DisplayName("Un error inesperado da 500 con un texto genérico, sin el mensaje interno (QA-08)")
+    void unexpectedErrorHidesItsMessage() throws Exception {
+        when(paymentService.listCards(anyLong())).thenThrow(new IllegalStateException("detalle interno secreto"));
+
+        String body = mockMvc.perform(get("/api/payment-methods")
+                        .header(HttpHeaders.AUTHORIZATION, HostileTokens.valid(secret, 7L, "CONDUCTOR")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType(PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value(ApiProblems.UNEXPECTED_DETAIL))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(body)
+                .doesNotContain("secreto")
+                .doesNotContain("IllegalStateException")
+                .doesNotContain("at com.");
     }
 }
