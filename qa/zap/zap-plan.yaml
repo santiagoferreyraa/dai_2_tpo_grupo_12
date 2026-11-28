@@ -11,9 +11,12 @@
 # todos los pedidos. Es la sesión de un CONDUCTOR, que es el rol que más endpoints alcanza; los
 # del backoffice se escanean igual y deberían contestar 404 (SEC-05).
 #
-# **Por qué la lista de pedidos.** La API no publica todavía un OpenAPI (QA-25), y el spider no
-# encuentra endpoints REST solo. El job `requestor` le muestra a ZAP cada endpoint con un cuerpo
-# válido; el escaneo activo después ataca cada parámetro que vio.
+# **Qué endpoints ve ZAP.** El spider no encuentra endpoints REST solo. Dos fuentes:
+#   - los jobs `openapi` importan el contrato de cada módulo (/v3/api-docs, QA-25): todas las
+#     operaciones de /api, con ejemplos generados a partir del esquema;
+#   - el job `requestor` agrega pedidos con cuerpos válidos de verdad (una reserva, un alta de
+#     tarjeta), que el esquema solo no siempre arma bien.
+# El escaneo activo después ataca cada parámetro de todo lo que vio.
 #
 # **Criterio (eje D):** 0 alertas High; cada Medium, justificada una por una en el informe de
 # seguridad. El job `exitStatus` hace fallar la corrida si aparece una High.
@@ -38,6 +41,28 @@ env:
     progressToStdout: true
 
 jobs:
+  # El contrato de los cuatro backends (QA-25): todas las operaciones de /api.
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8081/v3/api-docs
+      targetUrl: http://localhost:8081
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8082/v3/api-docs
+      targetUrl: http://localhost:8082
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8083/v3/api-docs
+      targetUrl: http://localhost:8083
+      context: ecopedia
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8084/v3/api-docs
+      targetUrl: http://localhost:8084
+      context: ecopedia
+
   - type: requestor
     requests:
       # core: público
