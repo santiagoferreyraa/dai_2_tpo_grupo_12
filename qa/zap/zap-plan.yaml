@@ -122,6 +122,24 @@ jobs:
       - url: http://localhost:8084/api/notifications/read-all
         method: POST
 
+  # Falsos positivos revisados uno por uno. Cada filtro es lo más angosto posible (regla, URL,
+  # método y parámetro): una alerta parecida en otro lado sigue haciendo fallar la corrida.
+  - type: alertFilter
+    alertFilters:
+      # 40018 Inyección SQL (confianza media) en el alta de tarjeta, 28/11. Es la prueba booleana:
+      # ZAP compara "... AND '1'='1" con "... AND '1'='2" y la respuesta difiere por el estado del
+      # endpoint (la primera alta da 201; las siguientes, 400 por tarjeta duplicada o tope), no por
+      # SQL. holderName no se guarda en ninguna base: solo viaja a la pasarela. label se guarda con
+      # JPA, parametrizado; en todo el backend no hay SQL armado con texto. Lo prueban
+      # ApiAttackTest#holderNameBooleanSqlIsJustText y #labelIsStoredAsData (integration).
+      - ruleId: 40018
+        newRisk: False Positive
+        url: http://localhost:8083/api/payment-methods
+        urlRegex: false
+        method: POST
+        parameter: ^(holderName|label)$
+        parameterRegex: true
+
   - type: passiveScan-wait
     parameters:
       maxDuration: 5

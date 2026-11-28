@@ -19,3 +19,7 @@
 # La misma línea del #105 (sonar.projectKey), en el commit de su rama y en el squash de main.
 1ce28aea75aa4d7238eb73a8daec55a027351962:.github/workflows/ci.yml:generic-api-key:183
 6b53d05bfde635ab04f613efeb9a183283d55e9e:.github/workflows/ci.yml:generic-api-key:183
+
+# La misma línea, en la copia del commit del #105 que quedó en la rama del #111 al rebasarla
+# (28/11). Esa rama ya se borró, pero GitHub conserva las referencias del PR.
+6e18e63af7d4c04a5cb782e629c8f615dfb976fb:.github/workflows/ci.yml:generic-api-key:183
