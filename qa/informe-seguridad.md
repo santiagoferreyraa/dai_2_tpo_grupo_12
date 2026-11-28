@@ -2,12 +2,180 @@
 
 Eje D y entregable 6 de los *Criterios de Testing y Aseguramiento de Calidad* (Clase 15).
 
-- **Secciones 1 a 5 (QA-08):** resultados de ZAP, de las dependencias y de la búsqueda de secretos, y la revisión de logs y errores.
-- **Matriz de criterios SEC (QA-09):** se agrega después.
+- **Sección 0 (QA-09):** la matriz de los 10 criterios SEC de la Clase 11, con su veredicto y su evidencia.
+- **Secciones 1 a 5 (QA-08):** resultados de ZAP, de las dependencias y de la búsqueda de secretos, y la revisión de logs y errores, con el tratamiento de cada hallazgo.
 
-Todo corre en el QA nocturno (`.github/workflows/qa-nightly.yml`): a mano, todas las noches y en
-cada push a `main`. Los números de este informe son de la corrida del 28/11/2026,
-[run 46176936269](https://github.com/santiagoferreyraa/dai_2_tpo_grupo_12/actions/runs/46176936269).
+Los escaneos corren en el QA nocturno (`.github/workflows/qa-nightly.yml`): a mano, todas las
+noches y en cada push a `main`. Los números de las secciones 1 a 5 son de la corrida del
+28/11/2026, [run 46176936269](https://github.com/santiagoferreyraa/dai_2_tpo_grupo_12/actions/runs/46176936269).
+
+## 0. Matriz de criterios SEC
+
+Son los diez criterios del ejercicio de la Clase 11 (`Ecopedia_Seguridad.pdf`):
+
+- seis de web y API, SEC-01 a SEC-06;
+- dos de integración por mensajería, SEC-07 y SEC-08;
+- dos de datos sensibles, SEC-09 y SEC-10, que reemplazan a los de mobile porque Ecopedia no
+  tiene app nativa.
+
+En la Clase 11 se dictaminaron sobre el commit `75ba86d`. Acá se vuelven a dictaminar el 28/11
+sobre `b62673d` (`main` más QA-08). Valores posibles:
+
+- **CUMPLE:** con un test que se ejecutó en verde.
+- **NO CUMPLE:** el test o la revisión muestran que no se cumple.
+- **NO VERIFICABLE:** no hay forma de ejecutarlo. Un CUMPLE que dictaminó la IA sin un test
+  ejecutado cuenta como NO VERIFICABLE.
+
+| ID | Criterio | Referencia | Clase 11 (`75ba86d`) | Hoy (`b62673d`) |
+| --- | --- | --- | --- | --- |
+| SEC-01 | Registro sin elección de rol | API3:2023 · A01 | CUMPLE | **CUMPLE** |
+| SEC-02 | Login con error genérico | API2:2023 · A07 | CUMPLE | **CUMPLE** |
+| SEC-03 | Límite de intentos de login | API2:2023 · A07 | NO CUMPLE | **CUMPLE** |
+| SEC-04 | Token alterado | API2:2023 · A07 · ASVS Tokens | CUMPLE (con 403) | **CUMPLE** (ahora 401) |
+| SEC-05 | Operaciones de otro rol, ocultas | API5:2023 · A01 · A09 | NO CUMPLE | **CUMPLE** |
+| SEC-06 | Recurso ajeno | API1:2023 · A01 · A09 | NO CUMPLE | **CUMPLE** |
+| SEC-07 | Broker cerrado y sin credenciales | A02 · ASVS Configuración | CUMPLE | **CUMPLE** |
+| SEC-08 | Aviso reentregado | A08 | CUMPLE | **CUMPLE** |
+| SEC-09 | Número de tarjeta | A04 · Ley 25.326 | CUMPLE | **CUMPLE** |
+| SEC-10 | Contraseñas | A04 · ASVS Autenticación | CUMPLE | **CUMPLE** |
+
+**10 de 10 CUMPLE, todos con test ejecutado.** No hay NO CUMPLE ni NO VERIFICABLE.
+
+Para respaldar la matriz se corrieron juntas, el 28/11, las 14 clases de test que se citan abajo:
+**176 tests en los 4 módulos, sin fallas.**
+
+| Módulo | Clases | Tests |
+| --- | --- | ---: |
+| core | `UserAuthorizationTest`, `AuthErrorResponseTest`, `SessionHardeningTest`, `LoginAttemptsTest`, `TerminalAuthorizationTest`, `ApiAttackTest`, `ApiErrorResponseTest`, `PasswordStorageTest` | 62 |
+| charging | `BookingApiTest`, `BookingAuthorizationTest`, `ApiAttackTest`, `ApiErrorResponseTest` | 46 |
+| integration | `PaymentMethodApiTest`, `ApiAttackTest`, `ApiErrorResponseTest` | 33 |
+| async | `NotificationApiTest`, `NotificationServiceImplTest`, `BookingNotificationFlowTest`, `ApiAttackTest`, `ApiErrorResponseTest` | 35 |
+
+Además, todos corren en CI en cada PR, dentro del check "Backend (Maven)".
+
+### 0.1 Evidencia por criterio
+
+**SEC-01 · Registro sin elección de rol.** Un `POST /api/auth/register` con `"role": "ADMIN"` crea
+un conductor y el token dice CONDUCTOR.
+
+- `UserAuthorizationTest.neverGrantsTheRequestedRoleOnPublicRegistration`.
+- `ApiAttackTest` de core: el perfil y el alta de estación ignoran `role`, `active`, `email`,
+  `ownerId` y `passwordHash` del cuerpo (asignación masiva).
+
+**SEC-02 · Login con error genérico.** Un email inexistente y una contraseña equivocada reciben la
+misma respuesta, 400 "Credenciales inválidas". Una cuenta bloqueada o dada de baja recibe el mismo
+mensaje, también con la contraseña correcta.
+
+- `AuthErrorResponseTest.loginWithUnknownEmailAnswersBadRequest` y
+  `loginWithWrongPasswordAnswersTheSameMessage`.
+- `SessionHardeningTest.doesNotRevealDeactivatedAccounts`.
+- Que sea 400 y no 401 es a propósito (DEF-06): un 401 en el login lo trataría el front como una
+  sesión vencida.
+
+**SEC-03 · Límite de intentos de login.** *En la Clase 11: NO CUMPLE, porque el bloqueo estaba en
+una rama sin integrar.* Hoy, con 5 fallos en 15 minutos la cuenta se bloquea 15 minutos: ni la
+contraseña correcta entra y la respuesta dice cuándo reintentar. Un email inexistente se bloquea
+igual, así el bloqueo no delata qué cuentas existen.
+
+- `SessionHardeningTest.locksTheAccountAfterFiveFailures`, `locksUnknownEmailsToo` y
+  `successBeforeTheLimitResetsTheCount`.
+- `LoginAttemptsTest` (6 tests, incluido el borde de 4 fallos, que no bloquea).
+
+**SEC-04 · Token alterado.** Un JWT vencido, con la firma alterada, con `alg: none` y sin firma, o
+de otro emisor firmado con su propia clave, se descarta y el pedido se rechaza sin devolver datos.
+*En la Clase 11 la respuesta era 403 y la cátedra pide 401;* desde el 02/11 es **401** con
+`WWW-Authenticate: Bearer` (QA-33, DEF-02).
+
+- `ApiAttackTest` en los 4 backends: `rejectsExpiredToken`, `rejectsTampered*`, `rejectsAlgNone`
+  y `rejectsTokenFromAnotherIssuer`, cada uno con un token válido de control.
+- El `TamperedTokenTest` que se había propuesto en la verificación con IA de la Clase 11 no quedó
+  en el repo; lo reemplazan estos.
+
+**SEC-05 · Operaciones de otro rol, ocultas.** *En la Clase 11: NO CUMPLE, porque respondía 403 y
+no se registraba nada.* Hoy un conductor que llama a cualquiera de las 7 operaciones del alta, baja
+y modificación de estaciones y conectores recibe **404, con el mismo estado, tipo de contenido y
+cuerpo que una ruta inexistente**, y no se toca nada. El log registra
+`Acceso denegado (403, respondido como 404): usuario N con [ROLE_CONDUCTOR] en POST /api/stations`,
+con el id y no con el email (DEF-03). Es lo mismo en los 4 backends (`NotFoundAccessDeniedHandler`).
+Un pedido sin sesión sigue recibiendo 401, para que el front detecte que la sesión venció.
+
+- `TerminalAuthorizationTest.rejectsTheWholeAbmForDrivers` y `hidesOperatorOperationsFromDrivers`,
+  que compara contra una ruta inexistente y verifica la línea de log.
+- `ApiErrorResponseTest` de charging (SEC-05 y DEF-03).
+- `BookingAuthorizationTest`: checkout y cancelación con el rol equivocado.
+
+**SEC-06 · Recurso ajeno.** *En la Clase 11: NO CUMPLE, porque reservas y avisos respondían 403
+"no es tuya" y ningún caso iba al log.* Hoy, con su propio token y el id de un recurso del conductor
+A, el conductor B recibe **el mismo 404 que con un id inexistente** en los 4 casos, el recurso de A
+no cambia y el log registra el intento con el conductor y el recurso:
+
+| Caso | Test |
+| --- | --- |
+| `DELETE /api/payment-methods/{id}` | `PaymentMethodApiTest.deniesRemovingSomeoneElsesCard` |
+| `DELETE /api/bookings/{id}` | `BookingApiTest.rejectsCancellingSomeoneElsesBooking` |
+| `POST /api/checkout/booking` con la retención de otro | `BookingApiTest.rejectsConfirmingSomeoneElsesHold` |
+| `POST /api/notifications/{id}/read` y `DELETE /api/notifications/{id}` | `NotificationApiTest.cannotMarkSomeoneElses` y `cannotDeleteSomeoneElses` |
+
+En tarjetas, la respuesta pasó de 400 a 404 con el mismo cambio, para que sea igual en todo el
+sistema (DEF-07).
+
+**SEC-07 · Broker cerrado y sin credenciales en el repositorio.** El puerto del broker (61616) y su
+consola (8161) se publican solo en `127.0.0.1`, igual que PostgreSQL (5432). La contraseña sale de
+`ECOPEDIA_BROKER_PASSWORD` en el `.env`, que no está versionado, y sin ella el ambiente no arranca.
+Evidencia del 28/11:
+
+```text
+$ docker compose config   (puertos publicados)
+activemq  127.0.0.1:61616 -> 61616
+activemq  127.0.0.1:8161  -> 8161
+postgres  127.0.0.1:5432  -> 5432
+web       0.0.0.0:80, 0.0.0.0:443   (Caddy: lo único público, a propósito)
+
+$ docker compose --env-file <archivo vacío> config
+required variable ECOPEDIA_BROKER_PASSWORD is missing a value: Falta ECOPEDIA_BROKER_PASSWORD en el .env.
+
+$ git check-ignore -v .env
+.gitignore:24:.env
+```
+
+La búsqueda de secretos sobre todo el historial no encuentra contraseñas (sección 3).
+
+**SEC-08 · Aviso reentregado.** Si el broker vuelve a entregar un mensaje con el mismo `eventId`, no
+se guarda un segundo aviso ni se manda un segundo mail. El aviso se guarda antes de mandar el
+mail, así una reentrega nunca lo repite.
+
+- `NotificationServiceImplTest.duplicateIsDiscarded`.
+- `BookingNotificationFlowTest`: el mismo mensaje por JMS dos veces deja un solo aviso.
+- La restricción `UNIQUE` sobre `event_id` (migración `V202609281000`), que cubre dos entregas
+  simultáneas.
+
+**SEC-09 · Número de tarjeta.** Ni la respuesta del alta ni la base contienen el número completo:
+solo marca, últimos cuatro y el token de la pasarela.
+
+- `PaymentMethodApiTest.neverEchoesTheNumber`: sobre el JSON entero de la respuesta.
+- `PaymentMethodApiTest.neverStoresTheNumber`, **nuevo en QA-09**: lee la fila con SQL, columna por
+  columna, y no encuentra el número ni ninguna secuencia de 13 a 19 dígitos. Reemplaza la consulta
+  manual a la base de la demo que se hizo en la Clase 11.
+
+**SEC-10 · Contraseñas.** La base guarda un hash BCrypt, nunca la contraseña, y ninguna respuesta
+devuelve la contraseña ni el hash.
+
+- `PasswordStorageTest.storesOnlyABcryptHash`, **nuevo en QA-09**. Registra por la API y lee la fila
+  con SQL: el hash empieza con `$2a$10$` (BCrypt, costo 10), mide 60 caracteres y no contiene la
+  contraseña. Las respuestas del registro, del login y del perfil no traen la contraseña, el hash
+  ni un campo `password`. Reemplaza la consulta manual a la base de la demo de la Clase 11.
+
+### 0.2 Verificación con IA
+
+En la Clase 11, SEC-03, SEC-04 y SEC-06 se verificaron además con Claude Opus 5.5: el modelo daba
+un veredicto con su evidencia (`archivo:línea`) y un test propuesto, que el equipo ejecutaba. Esos
+tests propuestos (`LoginAttemptLimitTest`, `TamperedTokenTest` y
+`SomeoneElsesCardResponseTest`) no quedaron en el repositorio. Por eso, en esta matriz **ningún
+veredicto se apoya en ellos**: cada CUMPLE cita un test del repositorio que corrió en verde el
+28/11. Los dos que se habían verificado con una consulta manual a la base, SEC-09 y SEC-10, ahora
+tienen su test.
+
+## Resumen del eje D
 
 | Criterio (eje D) | Herramienta | Resultado |
 | --- | --- | --- |
