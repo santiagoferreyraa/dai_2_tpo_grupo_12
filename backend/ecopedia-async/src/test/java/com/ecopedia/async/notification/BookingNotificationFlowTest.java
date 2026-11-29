@@ -85,6 +85,33 @@ class BookingNotificationFlowTest {
                 .containsExactlyInAnyOrder("booking-901-BOOKING_CONFIRMED", "booking-901-BOOKING_CANCELLED");
     }
 
+    @Test
+    @DisplayName("Un aviso de carga terminada, con los datos de la carga, se guarda con su texto")
+    void chargingCompletedEndsUpInTheHistory() throws InterruptedException {
+        long driver = 803L;
+        String json =
+                """
+                {"eventId":"booking-902-CHARGING_COMPLETED","type":"CHARGING_COMPLETED","bookingId":902,\
+                "driverId":803,"connectorId":12,"windowStart":"2026-09-30T13:00:00Z",\
+                "windowEnd":"2026-09-30T14:00:00Z","occurredAt":"2026-09-30T13:40:00Z",\
+                "charging":{"targetBatteryPercent":80,"batteryPercent":80.4,"kwhDelivered":23.4,\
+                "stopReason":"TARGET_REACHED","paymentStatus":"CHARGED"}}""";
+        jmsTemplate.send(queue, session -> {
+            var message = session.createTextMessage(json);
+            message.setStringProperty("_type", "booking-event");
+            return message;
+        });
+
+        List<Notification> history = awaitHistory(driver, 1);
+
+        assertThat(history).singleElement().satisfies(notification -> {
+            assertThat(notification.getTitle()).isEqualTo("Tu carga terminó");
+            assertThat(notification.getBody())
+                    .isEqualTo("Tu carga en Palermo Soho (Honduras 4800), conector CCS2 llegó al 80 % y se cortó sola."
+                            + " Cargaste 23,4 kWh. La cobramos a tu tarjeta.");
+        });
+    }
+
     /** Publica un mensaje igual al que publica {@code JmsBookingEventPublisher} en Reservas. */
     private void send(String eventId, String type, long bookingId, long driverId) {
         String json =

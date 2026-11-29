@@ -74,6 +74,7 @@ class PendingNotificationTest {
                 null,
                 "4242",
                 start.minusSeconds(5 * 3600),
+                null,
                 null);
     }
 

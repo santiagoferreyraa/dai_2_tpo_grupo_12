@@ -1,4 +1,12 @@
-import { BoltIcon, CalendarIcon, CardIcon, ClockIcon, CrossIcon } from '@/features/navigation/icons'
+import {
+  BatteryIcon,
+  BoltIcon,
+  CalendarIcon,
+  CardIcon,
+  ClockIcon,
+  CrossIcon,
+  PlugIcon,
+} from '@/features/navigation/icons'
 
 import type { NotificationType } from './types'
 
@@ -39,6 +47,9 @@ const NOTIFICATION_LOOK: Record<NotificationType, NotificationLook> = {
   BOOKING_CANCELLED_FOR_DEBT: { Icon: CrossIcon, tint: 'text-danger' },
   /* La carga de una reserva que no se pudo iniciar (RF13): la reserva se perdió, aunque no por el conductor. */
   BOOKING_ACTIVATION_FAILED: { Icon: CrossIcon, tint: 'text-danger' },
+  /* La carga: el enchufe cuando empieza, la batería cuando termina. Las dos son buenas noticias. */
+  CHARGING_STARTED: { Icon: PlugIcon, tint: 'text-primary' },
+  CHARGING_COMPLETED: { Icon: BatteryIcon, tint: 'text-primary' },
   /*
     La deuda (ECO-62), con la tarjeta: es un tema de pagos, no de una reserva. En rojo mientras no se
     pudo cobrar; en el verde de la marca cuando se pagó.

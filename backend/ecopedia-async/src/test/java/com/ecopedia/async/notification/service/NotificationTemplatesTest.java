@@ -2,6 +2,7 @@ package com.ecopedia.async.notification.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ecopedia.async.notification.domain.ChargingFacts;
 import com.ecopedia.async.notification.domain.NotificationToDispatch;
 import com.ecopedia.async.notification.domain.NotificationType;
 import com.ecopedia.async.notification.domain.StationInfo;
@@ -58,7 +59,110 @@ class NotificationTemplatesTest {
                 lastFour,
                 amount == null ? null : REFUNDABLE_UNTIL,
                 null,
-                graceMinutes);
+                graceMinutes,
+                null);
+    }
+
+    /** Un aviso de carga de la reserva de las 18 a las 19, con o sin seña. */
+    private static NotificationToDispatch charge(NotificationType type, String deposit, ChargingFacts facts) {
+        return new NotificationToDispatch(
+                "booking-1-" + type,
+                type,
+                5L,
+                1L,
+                12L,
+                START,
+                END,
+                deposit == null ? null : new BigDecimal(deposit),
+                null,
+                null,
+                null,
+                null,
+                null,
+                facts);
+    }
+
+    private static ChargingFacts ended(String reason, String payment) {
+        return new ChargingFacts(80, new BigDecimal("80.4"), new BigDecimal("23.37"), reason, payment);
+    }
+
+    @Test
+    @DisplayName("Carga iniciada: dónde, y los dos cortes automáticos (el porcentaje elegido y el fin del horario)")
+    void chargingStarted() {
+        NotificationToDispatch started =
+                charge(NotificationType.CHARGING_STARTED, "8000.00", new ChargingFacts(80, null, null, null, null));
+
+        assertThat(TEMPLATES.title(started)).isEqualTo("Tu carga empezó");
+        assertThat(TEMPLATES.body(started, PALERMO))
+                .isEqualTo("Empezó tu carga en Estación Palermo. Se corta sola al llegar al 80 % o a las 19:00.");
+    }
+
+    @Test
+    @DisplayName("Carga terminada al llegar al porcentaje, con seña y saldo cobrado: sin montos")
+    void chargingCompletedAtTarget() {
+        NotificationToDispatch completed =
+                charge(NotificationType.CHARGING_COMPLETED, "8000.00", ended("TARGET_REACHED", "CHARGED"));
+
+        assertThat(TEMPLATES.title(completed)).isEqualTo("Tu carga terminó");
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Tu carga en Estación Palermo llegó al 80 % y se cortó sola. Cargaste 23,4 kWh."
+                        + " Descontamos la seña y cobramos el resto a tu tarjeta.");
+    }
+
+    @Test
+    @DisplayName(
+            "Si el auto ya estaba por encima del objetivo, dice el porcentaje real y no habla de energía si no hubo")
+    void chargingCutAboveTheTargetWithoutEnergy() {
+        NotificationToDispatch completed = charge(
+                NotificationType.CHARGING_COMPLETED,
+                null,
+                new ChargingFacts(
+                        1, new BigDecimal("17.00"), new BigDecimal("0.000"), "TARGET_REACHED", "NOT_REQUIRED"));
+
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Tu carga en Estación Palermo llegó al 17 % y se cortó sola. No hubo nada que cobrar.");
+    }
+
+    @Test
+    @DisplayName("Carga terminada por el conductor, sin reserva previa y con el total cobrado")
+    void chargingStoppedByTheDriver() {
+        NotificationToDispatch completed =
+                charge(NotificationType.CHARGING_COMPLETED, null, ended("DRIVER_STOPPED", "CHARGED"));
+
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Detuviste tu carga en Estación Palermo. Cargaste 23,4 kWh. La cobramos a tu tarjeta.");
+    }
+
+    @Test
+    @DisplayName("Carga cortada por el fin del horario, con la seña que cubrió el total")
+    void chargingEndedWithTheWindow() {
+        NotificationToDispatch completed =
+                charge(NotificationType.CHARGING_COMPLETED, "8000.00", ended("WINDOW_ENDED", "NOT_REQUIRED"));
+
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Tu carga en Estación Palermo se cortó sola porque terminó tu horario. Cargaste 23,4 kWh."
+                        + " La seña cubrió el total, así que no hay otro cobro.");
+    }
+
+    @Test
+    @DisplayName("Si el cobro quedó como deuda, el aviso de fin no habla del pago: de eso avisa Pagos")
+    void chargingCompletedWithDebtLeavesThePaymentToPagos() {
+        NotificationToDispatch completed =
+                charge(NotificationType.CHARGING_COMPLETED, null, ended("DRIVER_STOPPED", "DEBT_RECORDED"));
+
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Detuviste tu carga en Estación Palermo. Cargaste 23,4 kWh.");
+    }
+
+    @Test
+    @DisplayName("Si Pagos o Tarificación no contestaron al cerrar, dice que el cobro se procesa después")
+    void chargingCompletedWithPendingSettlement() {
+        NotificationToDispatch completed =
+                charge(NotificationType.CHARGING_COMPLETED, null, ended("DRIVER_STOPPED", "PENDING_SETTLEMENT"));
+
+        assertThat(TEMPLATES.body(completed, PALERMO))
+                .isEqualTo("Detuviste tu carga en Estación Palermo. Cargaste 23,4 kWh."
+                        + " El cobro se procesa en unos minutos.");
     }
 
     @Test

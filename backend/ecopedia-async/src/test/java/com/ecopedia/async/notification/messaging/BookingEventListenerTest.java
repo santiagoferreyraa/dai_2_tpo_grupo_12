@@ -64,6 +64,7 @@ class BookingEventListenerTest {
                 null,
                 null,
                 null,
+                null,
                 null);
 
         Message retryMessage = mock(Message.class);

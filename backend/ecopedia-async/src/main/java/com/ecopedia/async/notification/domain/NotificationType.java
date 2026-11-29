@@ -19,6 +19,10 @@ public enum NotificationType {
      * la reserva se liberó con la seña devuelta (RF13). No es una cancelación del conductor.
      */
     BOOKING_ACTIVATION_FAILED,
+    /** El cargador encendió y la carga empezó. Lo publica SesionesDeCarga, con los datos en {@code charging}. */
+    CHARGING_STARTED,
+    /** La carga terminó y quedó liquidada, la haya detenido el conductor o se haya cortado sola. */
+    CHARGING_COMPLETED,
     /**
      * El cobro al cerrar una carga falló y quedó una deuda (ECO-62). Estos cuatro coinciden con
      * {@code DebtEventType} en {@code ecopedia-integration}, que es quien los publica.

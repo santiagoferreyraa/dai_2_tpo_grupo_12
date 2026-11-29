@@ -1,5 +1,6 @@
 package com.ecopedia.async.notification.messaging;
 
+import com.ecopedia.async.notification.domain.ChargingFacts;
 import com.ecopedia.async.notification.domain.NotificationToDispatch;
 import com.ecopedia.async.notification.domain.NotificationType;
 import java.math.BigDecimal;
@@ -26,7 +27,8 @@ public record BookingEventMessage(
         Boolean depositRefunded,
         String cardLastFour,
         Instant depositRefundableUntil,
-        Integer noShowGraceMinutes)
+        Integer noShowGraceMinutes,
+        ChargingFacts charging)
         implements QueuedEvent {
 
     @Override
@@ -44,7 +46,8 @@ public record BookingEventMessage(
                 cardLastFour,
                 depositRefundableUntil,
                 null,
-                noShowGraceMinutes);
+                noShowGraceMinutes,
+                charging);
     }
 
     @Override

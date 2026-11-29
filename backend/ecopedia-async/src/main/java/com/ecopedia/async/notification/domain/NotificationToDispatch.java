@@ -12,7 +12,9 @@ import java.time.Instant;
  * conductor.
  *
  * <p><b>Dos clases de avisos:</b> los de una reserva (con reserva, conector y ventana) y, desde
- * ECO-62, los de una deuda, que no tienen reserva ni conector y traen sus datos en {@code debt}.
+ * ECO-62, los de una deuda, que no tienen reserva ni conector y traen sus datos en {@code debt}. Los
+ * de carga iniciada y terminada son de una reserva y traen además los datos de la carga en
+ * {@code charging}.
  */
 public record NotificationToDispatch(
         String eventId,
@@ -27,7 +29,8 @@ public record NotificationToDispatch(
         String cardLastFour,
         Instant depositRefundableUntil,
         DebtFacts debt,
-        Integer noShowGraceMinutes) {
+        Integer noShowGraceMinutes,
+        ChargingFacts charging) {
 
     /** Un aviso de una reserva. */
     public NotificationToDispatch(
@@ -55,6 +58,7 @@ public record NotificationToDispatch(
                 cardLastFour,
                 depositRefundableUntil,
                 null,
+                null,
                 null);
     }
 
@@ -62,7 +66,7 @@ public record NotificationToDispatch(
     public static NotificationToDispatch ofDebt(
             String eventId, NotificationType type, Long recipientId, DebtFacts debt) {
         return new NotificationToDispatch(
-                eventId, type, recipientId, null, null, null, null, null, null, null, null, debt, null);
+                eventId, type, recipientId, null, null, null, null, null, null, null, null, debt, null, null);
     }
 
     /** Un aviso de una reserva sin seña. */
