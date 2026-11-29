@@ -1,9 +1,12 @@
 package com.ecopedia.async.notification.service;
 
+import com.ecopedia.async.notification.domain.ChargingFacts;
 import com.ecopedia.async.notification.domain.DebtFacts;
 import com.ecopedia.async.notification.domain.NotificationToDispatch;
 import com.ecopedia.async.notification.domain.NotificationType;
 import com.ecopedia.async.notification.domain.StationInfo;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -52,6 +55,8 @@ class NotificationTemplates {
             case BOOKING_NO_SHOW -> "No te presentaste a tu reserva";
             case BOOKING_CANCELLED_FOR_DEBT -> "Anulamos tu reserva";
             case BOOKING_ACTIVATION_FAILED -> "No pudimos iniciar tu carga";
+            case CHARGING_STARTED -> "Tu carga empezó";
+            case CHARGING_COMPLETED -> "Tu carga terminó";
             case DEBT_RECORDED -> "No pudimos cobrar tu carga";
             case DEBT_RETRY_FAILED -> "No pudimos cobrar tu carga" + attemptOf(request);
             case DEBT_DEFAULTED -> "Tu cuenta tiene un pago vencido";
@@ -96,6 +101,8 @@ class NotificationTemplates {
                 "No pudimos iniciar la carga de tu reserva " + where + OF_DAY + when + "."
                         + (request.hasDeposit() ? " Te reintegramos la seña." : "")
                         + " Podés reservar otro horario o elegir otra estación.";
+            case CHARGING_STARTED -> "Empezó tu carga " + where + "." + automaticCutoff(request);
+            case CHARGING_COMPLETED -> chargingCompleted(request, where);
             case DEBT_RECORDED, DEBT_RETRY_FAILED, DEBT_DEFAULTED, DEBT_SETTLED ->
                 throw new IllegalArgumentException("Un aviso de deuda sin los datos de la deuda: " + request.eventId());
         };
@@ -123,8 +130,85 @@ class NotificationTemplates {
                     BOOKING_CANCELLED,
                     BOOKING_NO_SHOW,
                     BOOKING_CANCELLED_FOR_DEBT,
-                    BOOKING_ACTIVATION_FAILED ->
+                    BOOKING_ACTIVATION_FAILED,
+                    CHARGING_STARTED,
+                    CHARGING_COMPLETED ->
                 throw new IllegalArgumentException("Un aviso de reserva con datos de deuda: " + request.eventId());
+        };
+    }
+
+    /**
+     * " Se corta sola al llegar al 80 % o a las 19:00." El porcentaje es el que eligió el conductor y la
+     * hora, el fin de su ventana: los dos cortes de RF12. Sin los datos, no se dice nada.
+     */
+    private String automaticCutoff(NotificationToDispatch request) {
+        ChargingFacts charging = request.charging();
+        Integer target = charging == null ? null : charging.targetBatteryPercent();
+        String at = request.windowEnd() == null
+                ? null
+                : TIME.format(request.windowEnd().atZone(zone));
+        if (target != null && at != null) {
+            return " Se corta sola al llegar al " + target + " % o a las " + at + ".";
+        }
+        if (at != null) {
+            return " Se corta sola a las " + at + ".";
+        }
+        return "";
+    }
+
+    /**
+     * Cómo terminó, cuánto cargó y qué pasó con el cobro, sin el monto (Manuel, 31/10): está en la
+     * pantalla de la carga. Si el cobro falló no se dice nada del pago, porque de eso avisa Pagos con su
+     * propio aviso de deuda, y dos avisos sobre lo mismo confunden.
+     */
+    private static String chargingCompleted(NotificationToDispatch request, String where) {
+        ChargingFacts charging = request.charging();
+        if (charging == null) {
+            return "Terminó tu carga " + where + ".";
+        }
+        return howItEnded(charging, where) + energy(charging) + payment(request, charging);
+    }
+
+    private static String howItEnded(ChargingFacts charging, String where) {
+        String reason = charging.stopReason() == null ? "" : charging.stopReason();
+        return switch (reason) {
+            case "DRIVER_STOPPED" -> "Detuviste tu carga " + where + ".";
+            case "TARGET_REACHED" -> {
+                // Lo que informó el cargador, si lo informó: el auto pudo llegar ya por encima del objetivo.
+                Integer percent = charging.batteryPercent() != null
+                        ? Integer.valueOf(charging.batteryPercent().intValue())
+                        : charging.targetBatteryPercent();
+                yield percent == null
+                        ? "Tu carga " + where + " llegó al porcentaje que elegiste y se cortó sola."
+                        : "Tu carga " + where + " llegó al " + percent + " % y se cortó sola.";
+            }
+            case "WINDOW_ENDED" -> "Tu carga " + where + " se cortó sola porque terminó tu horario.";
+            default -> "Terminó tu carga " + where + ".";
+        };
+    }
+
+    /** " Cargaste 23,4 kWh.", con la coma decimal de acá. Sin energía entregada no se dice nada. */
+    private static String energy(ChargingFacts charging) {
+        BigDecimal kwh = charging.kwhDelivered();
+        if (kwh == null || kwh.setScale(1, RoundingMode.HALF_UP).signum() == 0) {
+            return "";
+        }
+        return " Cargaste " + String.format(SPANISH, "%.1f", kwh.setScale(1, RoundingMode.HALF_UP)) + " kWh.";
+    }
+
+    private static String payment(NotificationToDispatch request, ChargingFacts charging) {
+        String status = charging.paymentStatus() == null ? "" : charging.paymentStatus();
+        return switch (status) {
+            case "CHARGED" ->
+                request.hasDeposit()
+                        ? " Descontamos la seña y cobramos el resto a tu tarjeta."
+                        : " La cobramos a tu tarjeta.";
+            case "NOT_REQUIRED" ->
+                request.hasDeposit()
+                        ? " La seña cubrió el total, así que no hay otro cobro."
+                        : " No hubo nada que cobrar.";
+            case "PENDING_SETTLEMENT" -> " El cobro se procesa en unos minutos.";
+            default -> "";
         };
     }
 

@@ -1,11 +1,14 @@
 package com.ecopedia.charging.session.service;
 
 import com.ecopedia.charging.booking.domain.Booking;
+import com.ecopedia.charging.booking.domain.BookingEvent;
+import com.ecopedia.charging.booking.domain.BookingEventPublisher;
 import com.ecopedia.charging.booking.domain.BookingNotFoundException;
 import com.ecopedia.charging.booking.domain.BookingRepository;
 import com.ecopedia.charging.booking.domain.BookingService;
 import com.ecopedia.charging.booking.domain.BookingStateConflictException;
 import com.ecopedia.charging.booking.domain.BookingStatus;
+import com.ecopedia.charging.booking.domain.ChargingFacts;
 import com.ecopedia.charging.booking.domain.ConnectorNotBookableException;
 import com.ecopedia.charging.booking.domain.ConnectorNotFoundException;
 import com.ecopedia.charging.booking.domain.InvalidBookingRequestException;
@@ -51,6 +54,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -94,6 +98,7 @@ public class ChargingSessionServiceImpl implements ChargingSessionService {
     private final ChargingSessionRepository chargingSessionRepository;
     private final BookingRepository bookingRepository;
     private final TariffDirectory tariffDirectory;
+    private final BookingEventPublisher eventPublisher;
     private final Clock clock;
     private final Duration earlyActivation;
 
@@ -110,6 +115,7 @@ public class ChargingSessionServiceImpl implements ChargingSessionService {
             ChargingSessionRepository chargingSessionRepository,
             BookingRepository bookingRepository,
             TariffDirectory tariffDirectory,
+            BookingEventPublisher eventPublisher,
             Clock clock,
             @Value("${ecopedia.booking.early-activation:PT15M}") Duration earlyActivation) {
         this.accessCodeDirectory = accessCodeDirectory;
@@ -124,6 +130,7 @@ public class ChargingSessionServiceImpl implements ChargingSessionService {
         this.chargingSessionRepository = chargingSessionRepository;
         this.bookingRepository = bookingRepository;
         this.tariffDirectory = tariffDirectory;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.earlyActivation = earlyActivation;
     }
@@ -234,7 +241,46 @@ public class ChargingSessionServiceImpl implements ChargingSessionService {
             throw chargerFailure;
         }
 
+        // 4. Aviso al conductor, recién con el cargador encendido: antes, la carga todavía podía fallar
+        ChargingFacts started = ChargingFacts.started(session.getTargetBatteryPercent());
+        announce(effectiveBookingId, booking -> BookingEvent.chargingStarted(booking, started, now));
+
         return ActivationResult.fromSession(session);
+    }
+
+    /**
+     * Publica un aviso de la carga hacia Notificaciones. Se llama con todo ya guardado, así que un
+     * fallo acá —la reserva no se pudo leer, el broker no está— no puede deshacer ni frenar la carga:
+     * queda en el log y la carga sigue (RNF06). Si lo que falta es el broker, el publicador guarda el
+     * aviso y lo reenvía cuando vuelve.
+     */
+    private void announce(Long bookingId, Function<Booking, BookingEvent> toEvent) {
+        if (bookingId == null) {
+            return;
+        }
+        try {
+            Optional<Booking> booking = bookingRepository.findById(bookingId);
+            if (booking.isEmpty()) {
+                log.warn("Sin aviso de la carga: no se encontró la reserva {}", bookingId);
+                return;
+            }
+            eventPublisher.publish(toEvent.apply(booking.get()));
+        } catch (RuntimeException failure) {
+            log.warn(
+                    "No se pudo armar el aviso de la carga de la reserva {}; la carga sigue su curso: {}",
+                    bookingId,
+                    failure.getMessage());
+        }
+    }
+
+    /** Lo que dice el aviso de carga terminada, leído de la sesión ya liquidada. */
+    private static ChargingFacts completedFacts(ChargingSession settled) {
+        return new ChargingFacts(
+                settled.getTargetBatteryPercent(),
+                settled.getBatteryPercent(),
+                settled.getKwhDelivered(),
+                settled.getStopReason() != null ? settled.getStopReason().name() : null,
+                settled.getPaymentStatus() != null ? settled.getPaymentStatus().name() : null);
     }
 
     /**
@@ -443,6 +489,12 @@ public class ChargingSessionServiceImpl implements ChargingSessionService {
         // 4. La liquidación queda guardada en la sesión, para devolverla igual si se repite el pedido
         ChargingSession settled = transactionalCoordinator.recordSettlement(
                 session.getSessionId(), reason, depositAmount, realCost, finalBilled, additionalCharge, paymentStatus);
+
+        // 5. Aviso de carga terminada. Por acá pasa un solo cierre por sesión: el que llegó segundo
+        // salió antes, al ver la sesión ya cerrada, así que el aviso tampoco se repite.
+        ChargingFacts completedCharge = completedFacts(settled);
+        announce(
+                settled.getBookingId(), booking -> BookingEvent.chargingCompleted(booking, completedCharge, stoppedAt));
         return stopResultOf(settled);
     }
 

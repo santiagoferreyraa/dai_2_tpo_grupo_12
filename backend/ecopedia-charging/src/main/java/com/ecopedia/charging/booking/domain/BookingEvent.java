@@ -23,6 +23,8 @@ import java.time.Instant;
  * @param depositRefunded en una cancelación, si la seña se devuelve; {@code null} en los demás.
  * @param cardLastFour la tarjeta a la que se devuelve; {@code null} si no hubo seña.
  * @param depositRefundableUntil hasta cuándo cancelar devolvía la seña; {@code null} si no hubo.
+ * @param charging en los avisos de carga iniciada o terminada, los datos de la carga; {@code null} en
+ *     los demás.
  */
 public record BookingEvent(
         String eventId,
@@ -37,10 +39,42 @@ public record BookingEvent(
         Boolean depositRefunded,
         String cardLastFour,
         Instant depositRefundableUntil,
-        Integer noShowGraceMinutes) {
+        Integer noShowGraceMinutes,
+        ChargingFacts charging) {
 
     public static BookingEvent confirmed(Booking booking, Instant occurredAt) {
         return of(BookingEventType.BOOKING_CONFIRMED, booking, occurredAt, null);
+    }
+
+    /**
+     * El cargador encendió. Una reserva tiene una sola carga —la que falla al encender libera la
+     * reserva—, así que el {@code eventId} por reserva y tipo sigue siendo único.
+     */
+    public static BookingEvent chargingStarted(Booking booking, ChargingFacts charging, Instant occurredAt) {
+        return withCharging(of(BookingEventType.CHARGING_STARTED, booking, occurredAt, null), charging);
+    }
+
+    /** La carga terminó y quedó liquidada. */
+    public static BookingEvent chargingCompleted(Booking booking, ChargingFacts charging, Instant occurredAt) {
+        return withCharging(of(BookingEventType.CHARGING_COMPLETED, booking, occurredAt, null), charging);
+    }
+
+    private static BookingEvent withCharging(BookingEvent event, ChargingFacts charging) {
+        return new BookingEvent(
+                event.eventId(),
+                event.type(),
+                event.bookingId(),
+                event.driverId(),
+                event.connectorId(),
+                event.windowStart(),
+                event.windowEnd(),
+                event.occurredAt(),
+                event.depositAmount(),
+                event.depositRefunded(),
+                event.cardLastFour(),
+                event.depositRefundableUntil(),
+                event.noShowGraceMinutes(),
+                charging);
     }
 
     public static BookingEvent cancelled(Booking booking, Instant occurredAt) {
@@ -79,7 +113,8 @@ public record BookingEvent(
                 event.depositRefunded(),
                 event.cardLastFour(),
                 event.depositRefundableUntil(),
-                (int) grace.toMinutes());
+                (int) grace.toMinutes(),
+                null);
     }
 
     private static BookingEvent of(BookingEventType type, Booking booking, Instant occurredAt, Boolean refunded) {
@@ -96,6 +131,7 @@ public record BookingEvent(
                 refunded,
                 booking.getDepositCardLastFour(),
                 booking.getDepositRefundableUntil(),
+                null,
                 null);
     }
 }

@@ -17,6 +17,9 @@ import static org.mockito.Mockito.when;
 import com.ecopedia.charging.booking.domain.ActivationTooEarlyException;
 import com.ecopedia.charging.booking.domain.Booking;
 import com.ecopedia.charging.booking.domain.BookingDeposit;
+import com.ecopedia.charging.booking.domain.BookingEvent;
+import com.ecopedia.charging.booking.domain.BookingEventPublisher;
+import com.ecopedia.charging.booking.domain.BookingEventType;
 import com.ecopedia.charging.booking.domain.BookingNotFoundException;
 import com.ecopedia.charging.booking.domain.BookingRepository;
 import com.ecopedia.charging.booking.domain.BookingService;
@@ -71,6 +74,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -87,6 +91,7 @@ class ChargingSessionServiceImplTest {
     private final ChargingSessionRepository sessionRepository = mock(ChargingSessionRepository.class);
     private final BookingRepository bookingRepository = mock(BookingRepository.class);
     private final TariffDirectory tariffDirectory = mock(TariffDirectory.class);
+    private final BookingEventPublisher eventPublisher = mock(BookingEventPublisher.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-02T15:00:00Z"), ZoneOffset.UTC);
 
     private AccessCodeAttemptLimiter attemptLimiter;
@@ -113,6 +118,7 @@ class ChargingSessionServiceImplTest {
                 sessionRepository,
                 bookingRepository,
                 tariffDirectory,
+                eventPublisher,
                 clock,
                 EARLY_ACTIVATION);
         stubBooking(BOOKING_ID, DRIVER_ID, CONNECTOR_ID);
@@ -1195,6 +1201,196 @@ class ChargingSessionServiceImplTest {
                     ChargerEndReason.FAULT));
 
             verifyNoInteractions(chargerPort, coordinator);
+        }
+    }
+
+    @Nested
+    @DisplayName("Avisos de carga iniciada y terminada")
+    class ChargingNotices {
+
+        private Booking booking;
+
+        @BeforeEach
+        void realBooking() {
+            booking = new Booking(
+                    CONNECTOR_ID,
+                    DRIVER_ID,
+                    new TimeWindow(
+                            clock.instant().minus(Duration.ofMinutes(5)),
+                            clock.instant().plus(Duration.ofMinutes(55))),
+                    clock.instant().minus(Duration.ofDays(1)));
+            ReflectionTestUtils.setField(booking, "id", BOOKING_ID);
+            when(bookingRepository.findById(BOOKING_ID)).thenReturn(Optional.of(booking));
+        }
+
+        private void chargerAccepts() {
+            ChargingPoint point = new ChargingPoint(CONNECTOR_ID, 1L, new BigDecimal("22.00"), null);
+            when(catalog.find(CONNECTOR_ID)).thenReturn(Optional.of(point));
+            when(powerPolicy.decide(point))
+                    .thenReturn(new PowerDecision(new BigDecimal("22.00"), PowerDecision.Outcome.STANDARD_CHARGE));
+            when(coordinator.persistLocalActivation(
+                            any(), eq(BOOKING_ID), eq(CONNECTOR_ID), eq(DRIVER_ID), eq(80), any(), any()))
+                    .thenAnswer(inv -> ChargingSession.start(
+                            inv.getArgument(0),
+                            BOOKING_ID,
+                            CONNECTOR_ID,
+                            DRIVER_ID,
+                            80,
+                            new BigDecimal("22.00"),
+                            clock.instant()));
+        }
+
+        private BookingEvent published() {
+            ArgumentCaptor<BookingEvent> captor = ArgumentCaptor.forClass(BookingEvent.class);
+            verify(eventPublisher).publish(captor.capture());
+            return captor.getValue();
+        }
+
+        /** Una sesión activa con una lectura y lo que hace falta para cerrarla cobrando el saldo. */
+        private ChargingSession activeSessionReadyToClose(String sessionId) {
+            Instant startedAt = clock.instant().minusSeconds(1800);
+            ChargingSession active = ChargingSession.start(
+                    sessionId, BOOKING_ID, CONNECTOR_ID, DRIVER_ID, 80, new BigDecimal("22.00"), startedAt);
+            ChargingSession closed = ChargingSession.start(
+                    sessionId, BOOKING_ID, CONNECTOR_ID, DRIVER_ID, 80, new BigDecimal("22.00"), startedAt);
+            ReflectionTestUtils.setField(closed, "batteryPercent", new BigDecimal("80.4"));
+            closed.stop(clock.instant(), new BigDecimal("23.400"));
+            settlesOn(closed);
+
+            when(sessionRepository.findBySessionId(sessionId)).thenReturn(Optional.of(active));
+            when(chargerPort.deactivate(CONNECTOR_ID)).thenReturn(Optional.of(new BigDecimal("23.400")));
+            when(coordinator.completeLocalSession(sessionId, new BigDecimal("23.400"), clock.instant()))
+                    .thenReturn(new CompletedSessionData(closed, BigDecimal.ZERO, clock.instant()));
+            when(tariffDirectory.calculateRealCost(any(), any(), any(), any(), anyLong()))
+                    .thenReturn(new BigDecimal("4000.00"));
+            when(settlementPolicy.settleCompletedSession(any(), any()))
+                    .thenReturn(new ChargeSettlement(
+                            BigDecimal.ZERO,
+                            new BigDecimal("4000.00"),
+                            new BigDecimal("4000.00"),
+                            new BigDecimal("4000.00"),
+                            BigDecimal.ZERO,
+                            ChargeSettlement.Outcome.COMPLETED));
+            when(paymentDirectory.chargeConsumption(any(), any(), any())).thenReturn(ConsumptionPaymentStatus.CHARGED);
+            return active;
+        }
+
+        @Test
+        @DisplayName("Con el cargador encendido sale el aviso de carga iniciada, con el porcentaje pedido")
+        void activationAnnouncesTheStart() {
+            chargerAccepts();
+
+            activationService.activate(
+                    new ActivationRequest(CONNECTOR_ID, DRIVER_ID, BOOKING_ID, 80, "123456"), "token");
+
+            BookingEvent event = published();
+            assertThat(event.type()).isEqualTo(BookingEventType.CHARGING_STARTED);
+            assertThat(event.eventId()).isEqualTo("booking-" + BOOKING_ID + "-CHARGING_STARTED");
+            assertThat(event.driverId()).isEqualTo(DRIVER_ID);
+            assertThat(event.connectorId()).isEqualTo(CONNECTOR_ID);
+            assertThat(event.windowEnd()).isEqualTo(booking.getWindow().end());
+            assertThat(event.charging().targetBatteryPercent()).isEqualTo(80);
+            assertThat(event.charging().stopReason()).isNull();
+        }
+
+        @Test
+        @DisplayName("Si el cargador no enciende no hay aviso de carga iniciada (el de la falla es de Reservas)")
+        void aChargerFailureAnnouncesNoStart() {
+            chargerAccepts();
+            doThrow(new PhysicalChargerUnavailableException("El cargador no respondió"))
+                    .when(chargerPort)
+                    .activate(anyLong(), any(), any());
+
+            assertThatThrownBy(() -> activationService.activate(
+                            new ActivationRequest(CONNECTOR_ID, DRIVER_ID, BOOKING_ID, 80, "123456"), "token"))
+                    .isInstanceOf(PhysicalChargerUnavailableException.class);
+
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("Un aviso que no se puede armar no frena la carga")
+        void aNoticeFailureDoesNotStopTheCharge() {
+            chargerAccepts();
+            when(bookingRepository.findById(BOOKING_ID)).thenThrow(new IllegalStateException("la base no contesta"));
+
+            ActivationResult result = activationService.activate(
+                    new ActivationRequest(CONNECTOR_ID, DRIVER_ID, BOOKING_ID, 80, "123456"), "token");
+
+            assertThat(result.status()).isEqualTo(SessionStatus.ACTIVE);
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("Al detenerla sale el aviso de carga terminada, con la energía, el motivo y el cobro")
+        void stoppingAnnouncesTheEnd() {
+            activeSessionReadyToClose("sess-notice");
+
+            activationService.stopSession("sess-notice", DRIVER_ID);
+
+            BookingEvent event = published();
+            assertThat(event.type()).isEqualTo(BookingEventType.CHARGING_COMPLETED);
+            assertThat(event.eventId()).isEqualTo("booking-" + BOOKING_ID + "-CHARGING_COMPLETED");
+            assertThat(event.charging().kwhDelivered()).isEqualByComparingTo("23.400");
+            assertThat(event.charging().batteryPercent()).isEqualByComparingTo("80.4");
+            assertThat(event.charging().stopReason()).isEqualTo(SessionStopReason.DRIVER_STOPPED.name());
+            assertThat(event.charging().paymentStatus()).isEqualTo(ConsumptionPaymentStatus.CHARGED.name());
+        }
+
+        @Test
+        @DisplayName("El corte por porcentaje también avisa, con su motivo")
+        void theTargetCutoffAnnouncesTheEnd() {
+            activeSessionReadyToClose("sess-target");
+            when(sessionRepository.recordReading(eq("sess-target"), any(), any(), any(), any(), any()))
+                    .thenReturn(1);
+
+            activationService.processTelemetry(new TelemetryReading(
+                    "evt-80",
+                    TelemetryReading.Type.READING,
+                    "sess-target",
+                    CONNECTOR_ID,
+                    clock.instant(),
+                    new BigDecimal("22.00"),
+                    new BigDecimal("23.400"),
+                    new BigDecimal("80.4"),
+                    null));
+
+            assertThat(published().charging().stopReason()).isEqualTo(SessionStopReason.TARGET_REACHED.name());
+        }
+
+        @Test
+        @DisplayName("Detener una sesión ya cerrada no repite el aviso")
+        void aClosedSessionIsNotAnnouncedAgain() {
+            ChargingSession closed = ChargingSession.start(
+                    "sess-again", BOOKING_ID, CONNECTOR_ID, DRIVER_ID, 80, new BigDecimal("22.00"), clock.instant());
+            closed.stop(clock.instant(), new BigDecimal("5.000"));
+            closed.recordSettlement(
+                    SessionStopReason.TARGET_REACHED,
+                    BigDecimal.ZERO,
+                    new BigDecimal("900.00"),
+                    new BigDecimal("900.00"),
+                    new BigDecimal("900.00"),
+                    ConsumptionPaymentStatus.CHARGED);
+            when(sessionRepository.findBySessionId("sess-again")).thenReturn(Optional.of(closed));
+
+            activationService.stopSession("sess-again", DRIVER_ID);
+
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("Si otro cierre ganó la carrera, este no avisa: avisa el que liquidó")
+        void theLosingCloseDoesNotAnnounce() {
+            ChargingSession active = ChargingSession.start(
+                    "sess-lost", BOOKING_ID, CONNECTOR_ID, DRIVER_ID, 80, new BigDecimal("22.00"), clock.instant());
+            when(sessionRepository.findBySessionId("sess-lost")).thenReturn(Optional.of(active));
+            when(chargerPort.deactivate(CONNECTOR_ID)).thenReturn(Optional.empty());
+            when(coordinator.completeLocalSession(eq("sess-lost"), any(), any()))
+                    .thenThrow(new OptimisticLockingFailureException("versión vieja"));
+
+            activationService.stopSession("sess-lost", DRIVER_ID);
+
+            verifyNoInteractions(eventPublisher);
         }
     }
 }

@@ -17,5 +17,12 @@ public enum BookingEventType {
      * y la reserva se liberó con la seña devuelta (RF13). No es una cancelación: el conductor no canceló
      * nada, y el aviso no puede decirle que sí.
      */
-    BOOKING_ACTIVATION_FAILED
+    BOOKING_ACTIVATION_FAILED,
+    /** El cargador encendió y la carga de la reserva empezó. Lo publica SesionesDeCarga. */
+    CHARGING_STARTED,
+    /**
+     * La carga terminó y quedó liquidada, la haya detenido el conductor o se haya cortado sola. Lo
+     * publica SesionesDeCarga, una sola vez por carga.
+     */
+    CHARGING_COMPLETED
 }

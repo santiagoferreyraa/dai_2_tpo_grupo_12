@@ -8,8 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecopedia.charging.booking.domain.Booking;
+import com.ecopedia.charging.booking.domain.BookingEvent;
+import com.ecopedia.charging.booking.domain.BookingEventPublisher;
+import com.ecopedia.charging.booking.domain.ChargingFacts;
 import com.ecopedia.charging.booking.domain.ConnectorCatalog;
 import com.ecopedia.charging.booking.domain.ConnectorSnapshot;
+import com.ecopedia.charging.booking.domain.TimeWindow;
 import com.ecopedia.charging.checkout.domain.PaymentDirectory;
 import com.ecopedia.charging.checkout.domain.TariffDirectory;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -34,6 +39,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jms.core.JmsTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -60,6 +66,9 @@ class BookingEventMessagingTest {
 
     @Autowired
     private ConnectionFactory connectionFactory;
+
+    @Autowired
+    private BookingEventPublisher publisher;
 
     @MockitoBean
     private ConnectorCatalog connectorCatalog;
@@ -130,6 +139,28 @@ class BookingEventMessagingTest {
         assertThat(confirmed.getStringProperty("eventType")).isEqualTo("BOOKING_CONFIRMED");
         assertThat(cancelled).isNotNull();
         assertThat(cancelled.getStringProperty("eventType")).isEqualTo("BOOKING_CANCELLED");
+    }
+
+    @Test
+    @DisplayName("El aviso de carga terminada lleva los datos de la carga en un objeto charging")
+    void chargingCompletedCarriesTheChargeFacts() throws Exception {
+        Instant start = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Booking booking = new Booking(903L, DRIVER, new TimeWindow(start, start.plus(Duration.ofHours(1))), start);
+        ReflectionTestUtils.setField(booking, "id", 77_903L);
+
+        publisher.publish(BookingEvent.chargingCompleted(
+                booking,
+                new ChargingFacts(80, new BigDecimal("80.4"), new BigDecimal("23.400"), "TARGET_REACHED", "CHARGED"),
+                start.plus(Duration.ofMinutes(40))));
+
+        Message message = receiver.receiveSelected(queue, "bookingId = 77903");
+        assertThat(message.getStringProperty("eventType")).isEqualTo("CHARGING_COMPLETED");
+
+        JsonNode charging = json.readTree(((TextMessage) message).getText()).get("charging");
+        assertThat(charging.get("targetBatteryPercent").asInt()).isEqualTo(80);
+        assertThat(charging.get("kwhDelivered").decimalValue()).isEqualByComparingTo("23.4");
+        assertThat(charging.get("stopReason").asText()).isEqualTo("TARGET_REACHED");
+        assertThat(charging.get("paymentStatus").asText()).isEqualTo("CHARGED");
     }
 
     private String driver() {
