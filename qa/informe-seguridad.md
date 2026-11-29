@@ -181,7 +181,7 @@ tienen su test.
 | --- | --- | --- |
 | OWASP ZAP, baseline más escaneo activo autenticado: 0 alertas High; cada Medium justificada | ZAP 2.17.0 | **Cumple.** 0 High, 0 Medium y 0 Low. Hubo 1 High, revisada y descartada como falso positivo (1.2) |
 | 0 CVE críticas o altas sin mitigación documentada | Trivy 0.57.0 | **Cumple.** 0 en los 7 JAR, el front y el asistente. Hay 2 que no se cierran subiendo una versión, y no aplican; están documentadas (2) |
-| Secretos en todo el historial del repo (G6) | gitleaks 8.28.0 | **Cumple.** 0 hallazgos sobre `git log --all`, con 6 falsos positivos revisados (3) |
+| Secretos en todo el historial del repo (G6) | gitleaks 8.28.0 | **Cumple.** 0 hallazgos sobre `git log --all`, con 8 falsos positivos revisados (3) |
 | Sin stack traces al cliente | Tests y ZAP | **Cumple** (4) |
 | Sin datos personales ni tokens en los logs | `qa/ci/check-logs.sh` | **Cumple.** Hubo 1 hallazgo, corregido (5) |
 
@@ -247,7 +247,7 @@ informe de ejecución, QA-11).
 El QA nocturno corre gitleaks sobre **todo el historial de todas las ramas**
 (`--log-opts="--all"`), que es lo que el docente corre en vivo (G6). Resultado: **0 hallazgos.**
 
-`.gitleaksignore` descarta 6 hallazgos revisados uno por uno. Cada entrada es la huella
+`.gitleaksignore` descarta 8 hallazgos revisados uno por uno. Cada entrada es la huella
 `commit:archivo:regla:línea`, así que apaga solo ese hallazgo en ese commit: un secreto nuevo en el
 mismo archivo vuelve a aparecer.
 
@@ -255,6 +255,7 @@ mismo archivo vuelve a aparecer.
 | --- | --- |
 | La clave del cargador simulado en un ejemplo viejo del README (2 huellas) | Es la clave por defecto de los perfiles `dev` y `local` del simulador, que solo escucha en `127.0.0.1`. Sin perfil, el simulador no arranca sin la clave del `.env` |
 | `sonar.projectKey` en `ci.yml` (4 huellas: la rama del #46, la del #105, su squash en `main` y una copia en la rama del #111) | Es el nombre público del proyecto en SonarCloud. El token real, `SONAR_TOKEN`, está en los secretos de GitHub |
+| Contraseña de prueba en `PasswordStorageTest` (2 huellas: el squash en `main` y el commit de la rama del #114, ignoradas en #115) | Es la contraseña de un conductor ficticio que el test registra en H2 en memoria para verificar el hash BCrypt (SEC-10); no sirve en ningún ambiente |
 
 Las credenciales de verdad (firma del JWT, contraseñas de la base y del broker, claves entre
 servicios) van en el `.env`, que no se versiona, y en los secretos de GitHub. `.env.example` trae
