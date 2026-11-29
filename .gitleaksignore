@@ -23,3 +23,9 @@
 # La misma línea, en la copia del commit del #105 que quedó en la rama del #111 al rebasarla
 # (28/11). Esa rama ya se borró, pero GitHub conserva las referencias del PR.
 6e18e63af7d4c04a5cb782e629c8f615dfb976fb:.github/workflows/ci.yml:generic-api-key:183
+
+# PasswordStorageTest (#114, QA-09): es la contraseña del conductor que el test registra en la H2
+# en memoria para leer después cómo quedó guardada. No sirve en ningún ambiente. Está en el squash
+# de main y en el commit de la rama del PR (docs/qa-09-informe-seguridad).
+17a30f9ab69f2f0445bfc294dcae06e8c5f8276e:backend/ecopedia-core/src/test/java/com/ecopedia/core/user/PasswordStorageTest.java:generic-api-key:35
+d414d70d322776fd6c6be363a83776a4c322fd91:backend/ecopedia-core/src/test/java/com/ecopedia/core/user/PasswordStorageTest.java:generic-api-key:35
