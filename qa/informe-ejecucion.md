@@ -171,7 +171,9 @@ backends, los simuladores y k6. El mismo script corre en el QA nocturno en cada 
 ## 7. Casos de prueba y trazabilidad
 
 De los 53 casos de `qa/jira/casos.csv` (QA-03), 51 tienen un test automatizado que corrió en
-verde en las tres corridas. Los otros dos:
+verde en las tres corridas. Los casos `TC-54` a `TC-81` (hasta completar los 81 casos del tablero)
+están cargados solo en Jira, cada uno con su test referenciado en la descripción. Los otros dos de
+`casos.csv`:
 
 | Caso | Estado | Qué falta |
 | --- | --- | --- |
@@ -201,7 +203,9 @@ seguridad y mantenibilidad, y están revisados el 100 % de los *security hotspot
 código, la duplicación es de 3,9 % y la cobertura de 82,6 % en 18.254 líneas. Esa cobertura es más
 baja que la de la sección 3 (92,5 %) porque SonarCloud cuenta también los 3 simuladores, que no
 generan reporte de JaCoCo. Sobre el código nuevo, que es lo que evalúa el Quality Gate, la
-cobertura es de 90,4 % y la duplicación de 0 %.
+cobertura es de 90,4 % y la duplicación de 0 %; el 3,9 % global corresponde a código de
+infraestructura repetido a propósito en cada backend para que los cuatro artefactos se desplieguen
+de forma independiente sin compartir módulos.
 
 ### 8.1 Qué encontró el primer análisis y qué se hizo
 
@@ -227,4 +231,4 @@ midiendo como siempre.
 
 | Pendiente | Quién lo destraba |
 | --- | --- |
-| Repetir las 3 corridas sobre el commit del tag `v1.0-final` (QA-14) | Antes del 07/12; los números de las secciones 1 a 6 son de `67f6388` |
+| Repetir las 3 corridas sobre el commit del tag `v1.0-final` (QA-14) | Antes del turno del 30/11; los números de las secciones 1 a 6 son de `67f6388` |

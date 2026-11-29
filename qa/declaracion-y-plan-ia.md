@@ -83,7 +83,7 @@ Documento consolidado del Grupo 12 (*Ecopedia*, Entrega Final / Clase 15) corres
 
 - **Herramienta y versión:** **Claude / Claude Code** (modelos **Claude Sonnet / Opus**).
 - **Para qué se usó:**
-  1. **Estructuración de casos y trazabilidad:** organización de las Historias de Usuario `HU-01`..`HU-13` (`ECO-185`..`ECO-197`) y los 81 casos `TC-01`..`TC-81` en `qa/jira/casos.csv`.
+  1. **Estructuración de casos y trazabilidad:** organización de las Historias de Usuario `HU-01`..`HU-13` (`ECO-185`..`ECO-197`) y los 81 casos `TC-01`..`TC-81` (53 exportados en `qa/jira/casos.csv` y los 81 cargados como subtareas en Jira).
   2. **Automatización de pruebas de API:** generación y mantenimiento de casos negativos y de borde en el generador Python `qa/postman/build_collection.py` (colección Newman `qa/postman/ecopedia.postman_collection.json`).
   3. **Registro de defectos, carga y seguridad:** documentación y triage en `qa/jira/defectos.csv` (`DEF-01`..`DEF-22`), configuración del guion de carga (`qa/k6/load-critical.js`, 50 VUs / 5 min) y plan de escaneo activo OWASP ZAP (`qa/zap/zap-plan.yaml`).
 - **Prompt representativo:**
